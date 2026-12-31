@@ -1,0 +1,32 @@
+﻿SOURCES
+=======
+Tout ce qu'il faut pour refabriquer les trois fichiers de ce mod.
+
+mod\                  EcranPartage.asi (C++)
+installateur\         Installer.bat, Desinstaller.bat et installer.ps1
+tequila\              la bibliothèque modifiée tequila_native.dll (Rust)
+  changements.patch   tous nos changements, à poser sur Tequila 1.0.0
+  fabriquer.sh        la commande de fabrication
+vodka-continued\      la bibliothèque modifiée hustler_game.dll (Rust), rangée pareil
+
+Tequila modifié
+  git clone https://github.com/Ememas07/tequila.git
+  cd tequila
+  git checkout e5ae11a553eb8b06925acf306d99958245f9bce5
+  git apply --binary changements.patch
+  puis la commande de fabriquer.sh (Rust, version de rust-toolchain.toml, et les
+  outils C++ de Microsoft). Adapte les dossiers écrits dans ce fichier.
+
+Vodka Continued modifié
+  git clone https://git.gtahub.st/ClemEsBot1/vodka-continued
+  cd vodka-continued
+  git checkout c978c8851fe659db5a63454476f54d959ac47920
+  git apply --binary changements.patch
+  puis la commande de son fabriquer.sh (mêmes outils, plus dxc de Windows).
+
+Mod
+  Python avec ziglang 0.17.1, et le SDK de ViceHook (dossiers « inc » et « lib ») :
+  https://github.com/0x000NULL/vicehook
+  Commande dans mod\fabriquer.sh.
+
+Si tu donnes ces fichiers à quelqu'un, donne aussi ce dossier : la licence GPL le demande.

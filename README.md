@@ -78,7 +78,7 @@ On Tequila, tried together with ViceTV, Kerosene, Homestead and x3GPS: everythin
 
 ## Sources and credits
 
-GPL-3.0-or-later. The sources are in the `sources` folder of the zip, the full credits in `CREDITS.txt`.
+GPL-3.0-or-later. The sources are in the [`sources`](sources) folder (also in the zip), the full credits in [`CREDITS.txt`](CREDITS.txt), the licences in [`licences`](licences).
 Built on [Tequila](https://github.com/Ememas07/tequila) and [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) (modified libraries, not official versions), [TwinPort](https://github.com/tadikwa/twinport), [4PlayersCoop](https://github.com/vyksav/4PlayersCoop), [Friendzone](https://github.com/Galacticlink/Friendzone) and [ViceHook](https://github.com/0x000NULL/vicehook).
 
 Fan project, not linked to Rockstar Games or Take-Two.
