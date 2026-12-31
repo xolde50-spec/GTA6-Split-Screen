@@ -70,7 +70,7 @@ On Tequila, tried together with ViceTV, Kerosene, Homestead and x3GPS: everythin
 
 ## Tests done
 
-- Played by hand by the author with two real controllers, on Tequila, during development. The problems seen there, such as a crash when player 1 died, were fixed before this release
+- Played by hand by the author with two real controllers, on Tequila, during development. It helped find and fix several bugs, such as a crash when player 1 died
 - Tequila 1.0.0: 164 automatic starts, 153 with the split screen (about 4 h 20 in total). 3 crashes recorded while building the mod, 1 of them on purpose
 - Vodka Continued 1.1.5: 32 automatic starts, 28 with the split screen (about 55 min in total), no crash
 - The final files: one automatic run on each, about one minute with two players, no crash
