@@ -4,7 +4,26 @@ Play GTA VI with two players on one PC, on one screen. Player 1 on top, player 2
 
 ![Split screen](images/cover.jpg)
 
-**Early version, free roam only.** Missions with two players are not supported. They may come later, no promise. Before starting one, play alone.
+**First version, free roam.** It works on the test PC, and your feedback will help make it better on others. Missions with two players are not supported yet: before starting one, play alone.
+
+## What player 2 can do
+
+- Join at any time with Start on the second controller
+- Walk, run, crouch, take cover, aim, shoot, punch and reload
+- Get in, steal and drive vehicles
+- Use their own camera, weapon wheel, inventory, health bar and minimap
+
+## Safe to try
+
+- **It checks before it changes anything.** If your version is not the right one, `Installer.bat` stops and leaves everything as it was
+- **You can go back in one double-click.** The original files are kept, and `Desinstaller.bat` puts them back
+- **It stays in your launcher's folder.** No administrator rights, nothing else installed on Windows. The installer does not touch your saves, your settings or your other mods
+- **It does not go online.** The mod opens no internet connection of its own
+- **You can check it yourself.** All the source code is public, with the steps to build it, and the SHA-256 of the zip is on the release page
+
+What it replaces: one file of the "native" folder (`tequila_native.dll` or `hustler_game.dll`). For Tequila, it also changes the 64 characters in `tequila.exe` that Tequila uses to recognise that file, and nothing else in it. It also adds `EcranPartage.asi` to your "mods" folder, and ViceHook if it is missing or too old.
+
+The files are not signed, like those of many mods, so Windows or your antivirus may show a warning. If you have a doubt, compare the SHA-256 or build it from the sources. The game keeps saving as usual while you play: a copy of your saves is always a good idea before trying a mod.
 
 ## You need
 
@@ -32,49 +51,42 @@ This mod replaces an internal part of the launcher, made for one exact version. 
 
 With Vodka Continued, the first start prepares the game again: about 10 minutes on the test PC, only once.
 
-To uninstall, close the game and double-click `Desinstaller.bat`.
+**To uninstall**, close the game and double-click `Desinstaller.bat`. Do it before updating Tequila or Vodka Continued, and before asking their authors for help, as this is a modified version.
 
-To play alone, turn "EcranPartage" off in the Mods page of the launcher.
-
-## What it changes
-
-- Tequila: `native\tequila_native.dll` is replaced and one line of 64 letters is changed in `tequila.exe`
-- Vodka Continued: `native\hustler_game.dll` is replaced
-
-The originals are kept. Saves, settings and other mods are not touched, and `Desinstaller.bat` puts everything back exactly. This is no longer an official version: uninstall before asking its authors for help, and before updating it.
+**To play alone**, turn "EcranPartage" off in the Mods page of the launcher.
 
 ## With other mods
 
 On Tequila, tried together with ViceTV, Kerosene, Homestead and x3GPS: everything starts. Kerosene can add small stutters.
 
-## Tests done
+## Good to know
 
-- Tequila 1.0.0: the game was started 164 times, 153 with the split screen (about 4 h 20)
-- Vodka Continued 1.1.5: 32 times, 28 with the split screen (about 55 min)
-- Tequila 1.0.1 and Vodka Continued 1.1.6 beta: not tested at all
-- These are short automatic tests with simulated controllers, made on December 30 and 31, 2026 while building the mod, on a single PC, with the "Native" engine
-- The exact files of this zip were started once on each of the two, about one minute with two players, without a crash
-- Crashes recorded: 3 on Tequila (1 of them on purpose), none on Vodka Continued
-- Installer and uninstaller: tried on a copy of both, original files put back exactly
-- Hardware: Windows 11, Intel Core i5-14400F, 32 GB of memory, AMD Radeon RX 9070 (16 GB), 2560x1440 screen, native picture. Xbox Series X setting on Vodka Continued; on Tequila almost always Series S, with about 6 tests on Series X. No NVIDIA or Intel card, no other PC, no other resolution
-
-## Not tested in game
-
-- The "Play" button of the launcher: the tests started the game directly
-- Player 1's weapon wheel without blur and slow motion, and the last fix of player 2's jump
-- For player 2: handbrake, shooting from a vehicle, headlights, siren, look behind, being helped up
-- Sound with two players: fixed from measurements, not checked by ear
-- Night, cutscenes, long sessions with two players
-- Any other PC: everything was tried on a single one (Radeon RX 9070, 2560x1440). NVIDIA, Intel and other resolutions are unknown
-
-## Known limits
-
-- No missions with two players: free roam only
-- Not for player 2: phone, shops, big map, pause, horn, switching character
-- Less smooth than alone: the game draws one picture for each player in turn (30 to 45 per second to share on an i5-14400F and RX 9070)
+- Free roam only, no missions with two players
+- Player 2 does not have the phone, shops, big map, pause, horn or character switch
+- Less smooth than alone, as the game draws one picture for each player in turn: 30 to 45 per second to share on an i5-14400F and RX 9070, without upscaling
 - Frame generation with two players: XeSS only
 - Some grain and trails can show on moving things, and on faces when a head turns
 - Vodka Continued itself refuses its Native engine on Radeon RX 6000 and RX 7000 cards
+
+## Tests done
+
+- Played by hand by the author with two real controllers, on Tequila, during development. The problems seen there, such as a crash when player 1 died, were fixed before this release
+- Tequila 1.0.0: 164 automatic starts, 153 with the split screen (about 4 h 20 in total). 3 crashes recorded while building the mod, 1 of them on purpose
+- Vodka Continued 1.1.5: 32 automatic starts, 28 with the split screen (about 55 min in total), no crash
+- The final files: one automatic run on each, about one minute with two players, no crash
+- The published zip was downloaded again, then installed and uninstalled on a real Tequila: its files came back identical to the originals
+- Test PC: Windows 11, Intel Core i5-14400F, 32 GB, Radeon RX 9070 (16 GB), 2560x1440, no upscaling, "Native" engine, mostly the Series S setting on Tequila and Series X on Vodka Continued. It is the only PC tried so far
+
+## Still to confirm in game
+
+- Starting from the launcher's "Play" button (the automatic tests start the game directly)
+- For player 2: handbrake, shooting from a vehicle, headlights, siren, look behind, being helped up, and the last fix of the jump
+- Player 1's weapon wheel without blur and slow motion
+- Sound with two players: fixed from measurements, not yet checked by ear
+- Night, cutscenes and long sessions with two players
+- Other PCs: NVIDIA, Intel, other AMD cards, other resolutions
+
+Tried it on another PC? Tell us what works and what does not in [Issues](https://github.com/xolde50-spec/GTA6-Split-Screen/issues).
 
 ## Sources and credits
 
