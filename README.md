@@ -49,7 +49,7 @@ This mod replaces an internal part of the launcher, made for one exact version. 
 3. Double-click `Installer.bat`, then press Enter.
 4. Start the game as usual. In the city, player 2 presses Start.
 
-With Vodka Continued, the first start prepares the game again: about 10 minutes on the test PC, only once.
+With Vodka Continued, the first start prepares the game again: about 12 minutes on the test PC, only once.
 
 **To uninstall**, close the game and double-click `Desinstaller.bat`. Do it before updating Tequila or Vodka Continued, and before asking their authors for help, as this is a modified version.
 
@@ -57,7 +57,7 @@ With Vodka Continued, the first start prepares the game again: about 10 minutes 
 
 ## With other mods
 
-On Tequila, tried together with ViceTV, Kerosene, Homestead and x3GPS: everything starts. Kerosene can add small stutters.
+On Tequila, tried together with ViceTV, Kerosene, Homestead and x3GPS: everything starts. On Vodka Continued, played with ViceTV, Kerosene, Homestead and x3GPS on, without a crash. Kerosene can add small stutters.
 
 ## Good to know
 
@@ -71,6 +71,7 @@ On Tequila, tried together with ViceTV, Kerosene, Homestead and x3GPS: everythin
 ## Tests done
 
 - Played by hand by the author with two real controllers, on Tequila, during development. It helped find and fix several bugs, such as a crash when player 1 died
+- Played by the author on a real Vodka Continued 1.1.5 with the published zip: started with the "Play" button, two controllers, other mods on. About 4 and a half minutes with two players, no crash, about 31 real pictures per second to share
 - Tequila 1.0.0: 164 automatic starts, 153 with the split screen (about 4 h 20 in total). 3 crashes recorded while building the mod, 1 of them on purpose
 - Vodka Continued 1.1.5: 32 automatic starts, 28 with the split screen (about 55 min in total), no crash
 - The final files: one automatic run on each, about one minute with two players, no crash
@@ -79,7 +80,7 @@ On Tequila, tried together with ViceTV, Kerosene, Homestead and x3GPS: everythin
 
 ## Still to confirm in game
 
-- Starting from the launcher's "Play" button (the automatic tests start the game directly)
+- Starting from Tequila's "Play" button with the final files (the one of Vodka Continued works)
 - For player 2: handbrake, shooting from a vehicle, headlights, siren, look behind, being helped up, and the last fix of the jump
 - Player 1's weapon wheel without blur and slow motion
 - Sound with two players: fixed from measurements, not yet checked by ear
