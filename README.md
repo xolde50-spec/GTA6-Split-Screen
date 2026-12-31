@@ -4,6 +4,8 @@ Play GTA VI with two players on one PC, on one screen. Player 1 on top, player 2
 
 ![Split screen](images/cover.jpg)
 
+**[Watch the gameplay video](https://youtu.be/T3DqbhQWXPI)** (6 minutes, two real controllers, one person playing both players)
+
 **First version, free roam.** It works on the test PC, and your feedback will help make it better on others. Missions with two players are not supported yet: before starting one, play alone.
 
 ## What player 2 can do
