@@ -16,7 +16,7 @@ Play GTA VI with two players on one PC, on one screen. Player 1 on top, player 2
 - The weapon in player 2's hands now follows the one chosen in the wheel
 - Player 1 goes anywhere. Player 2 stays within 25 m of player 1 on foot, 90 m in a vehicle
 - If player 1 gets too far, player 2 is brought next to them, or into a free seat of their vehicle
-- Steadier camera for player 2, mostly on foot. It starts on the farthest of three views, and D-pad down held + X changes it
+- Player 2's camera has three views. It starts on the farthest, and D-pad down held + X changes it
 
 ## What player 2 can do
 
@@ -77,7 +77,7 @@ Version 1.0, on Tequila, was tried together with ViceTV, Kerosene, Homestead and
 
 - Free roam only, no missions with two players
 - Player 2 stays within 25 m of player 1 on foot, 90 m in a vehicle
-- In a vehicle, player 2's camera can still stutter
+- Player 2's camera can still stutter, most of all in a vehicle
 - A C4 thrown at a car can land under it instead of sticking to it
 - Player 2 does not have the phone, big map, pause, horn or character switch. Shops were not tried
 - Less smooth than alone, as the game draws one picture for each player in turn: 30 to 45 per second to share on an i5-14400F and RX 9070, without upscaling
