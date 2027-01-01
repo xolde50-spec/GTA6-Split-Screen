@@ -285,6 +285,12 @@ struct Wheel {
     bool open = false;
     int slot = 0, in[kSlots]{}, seen = -1, before = -1;
     double since = 0;
+    // Rester sur B dans la roue : l'arme choisie est lâchée par terre, comme le joueur 1.
+    static constexpr double kLet = 0.6;
+    int let = -1, letSlot = -1;
+    double letSince = 0;
+    float letPart = 0;
+    bool letDone = false, spent = false;
 
     // En haut et à côté, les armes de poing ; à droite, les poings ; à gauche, l'arme d'épaule ; dessous, la mêlée ; le reste à lancer.
     static std::array<std::vector<int>, kSlots> sorted(const std::vector<HudWeapon>& all) {
@@ -302,11 +308,13 @@ struct Wheel {
     int picks(const std::vector<HudWeapon>& all, int current, bool held, const Pad& pad, double now) {
         const int n = int(all.size());
         if (current != seen) before = seen, seen = current;
+        let = -1;
         if (held && n) {
             if (!since) since = now;
             const auto tiles = sorted(all);
             if (!open && now - since >= kTap) {
                 open = true;
+                spent = false, letDone = (pad.buttons & kB) != 0, letSince = 0, letPart = 0;
                 for (int s = 0; s < kSlots; s++) {
                     in[s] = 0;
                     for (size_t i = 0; i < tiles[size_t(s)].size(); i++)
@@ -323,7 +331,17 @@ struct Wheel {
                 if (const int many = int(tiles[size_t(slot)].size()); many > 1) {
                     if (pad.pressed & kRight) in[slot] = (in[slot] + 1) % many;
                     if (pad.pressed & kLeft) in[slot] = (in[slot] + many - 1) % many;
+                    if (pad.pressed & (kLeft | kRight)) letSince = 0, spent = false;
                 }
+                const std::vector<int>& his = tiles[size_t(slot)];
+                const int mine = his.empty() ? -1 : his[size_t(std::clamp(in[slot], 0, int(his.size()) - 1))];
+                if (slot != letSlot) letSlot = slot, letSince = 0, spent = false;
+                if (!(pad.buttons & kB)) letDone = false;
+                if ((pad.buttons & kB) && !letDone && mine >= 0 && all[size_t(mine)].kind > 0) {
+                    if (!letSince) letSince = now;
+                    letPart = float(std::min(1.0, (now - letSince) / kLet));
+                    if (letPart >= 1) let = mine, letDone = spent = true, letSince = 0, letPart = 0;
+                } else letSince = 0, letPart = 0;
             }
             return -1;
         }
@@ -332,6 +350,7 @@ struct Wheel {
         since = 0;
         if (!n) return -1;
         if (was) {
+            if (spent) return -1;  // il vient de lâcher celle-là : rien d'autre à prendre
             const auto tiles = sorted(all);
             const std::vector<int>& his = tiles[size_t(slot)];
             return his.empty() ? -1 : his[size_t(std::clamp(in[slot], 0, int(his.size()) - 1))];
@@ -387,6 +406,10 @@ struct Wheel {
         hud::upper(his.empty() ? T("Vide", "Empty") : all[size_t(his[size_t(std::clamp(in[slot], 0, int(his.size()) - 1))])].name, name);
         hud::narrow(name, kX, kY - 26, 32, hud::kWhite, 1, 300);
         hud::narrow(kinds()[kKinds[slot]], kX, kY + 10, 23, 0xC4C7D0FF, 1, 300);
+        if (!his.empty() && all[size_t(his[size_t(std::clamp(in[slot], 0, int(his.size()) - 1))])].kind > 0) {
+            hud::narrow(T("RESTER SUR B : LÂCHER", "HOLD B: DROP"), kX, kY + 68, 17, 0xC4C7D0FF, 1, 300);
+            if (letPart > 0) hud::rect(kX - 70, kY + 94, 140, 4, 0xFFFFFF38), hud::rect(kX - 70, kY + 94, 140 * letPart, 4, hud::kWhite);
+        }
         if (his.size() > 1) hud::narrow(T("CROIX GAUCHE / DROITE : LA SUIVANTE", "D-PAD LEFT / RIGHT: NEXT"), kX, kY + 44, 17, 0xC4C7D0FF, 1, 300);
     }
 

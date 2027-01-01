@@ -83,6 +83,7 @@ const char* T(const char* fr, const char* en) { return french() ? fr : en; }
 
 #include "affichage.inc"
 #include "actions.inc"
+#include "images.inc"
 
 // ---- La caméra du joueur 2 ----------------------------------------------------------------------------------------------------------------
 
@@ -92,18 +93,29 @@ struct Shoulder {
     Vector3 look{};
     int probe = 0;
     float lens = 50, idle = 0, side = 0.35f, reach = 3.4f;
-    static constexpr float scale = 1.4f;  // la vue la plus éloignée, choisie par le joueur : View ne la change pas
+    static constexpr float scale = 1.4f;  // la vue la plus éloignée
+    // Ses trois vues, comme dans le jeu : flèche du bas tenue et X. À pied et en véhicule, chacune la sienne ; la plus éloignée par défaut.
+    static inline int view[2]{2, 2};
+    static constexpr float kViews[3]{0.75f, 1.05f, scale};
     Vector3 from{}, ahead{0, 1, 0}, end{};  // d'où elle regarde, vers où, et ce qui est au milieu de l'image
     int aimed = 0;
     static constexpr float kFar = 3.4f, kHead = 0.62f, kInCar = 7.2f, kAiming = 2.5f, kHeadAiming = 0.44f;
     float high = kHead, kick = 0;  // la hauteur regardée ; le recul de l'arme, qui retombe
     Entity what{};                 // ce que le milieu de l'image touche
     bool person = false;
+    double changeAt = 0;  // le décor derrière lui a changé depuis
+    bool nearer = false;
+    Vector3 before{};     // où il était au passage d'avant
+    float gone[3]{};      // son avance et la durée entre deux passages, lissées
+    Entity rode{};        // ce dans quoi il était
+    float ease[2]{};      // monté ou descendu : la caméra glisse de l'un à l'autre
 
     void behind(Vector3 at, float heading) {
         yaw = heading;
         look = at;
         look.z += kHead;
+        before = look;
+        gone[0] = gone[1] = gone[2] = ease[0] = ease[1] = 0;
         placed = true;
         radius = want = kFar;
     }
@@ -118,8 +130,13 @@ struct Shoulder {
                 Entity what{entity[0], entity[1]};
                 Vector3 at;
                 std::memcpy(&at, end, 12);
-                const bool wall = (hit[0] & 0xFF) && finite(at) && !(what.valid() && ENTITY::IS_ENTITY_A_PED(what));
-                want = wall ? std::clamp(distance(look, at) - 0.35f, std::min(least, reach), reach) : reach;
+                const bool wall = (hit[0] & 0xFF) && finite(at) && !(what.valid() && (ENTITY::IS_ENTITY_A_PED(what) || (ENTITY::IS_ENTITY_A_VEHICLE(what) && ENTITY::GET_ENTITY_SPEED(what) > 0.5f)));
+                const float room = wall ? std::clamp(distance(look, at) - 0.35f, std::min(least, reach), reach) : reach;
+                // Un poteau qui passe ne compte pas : il faut que ça dure, pour avancer comme pour reculer.
+                const double t = seconds();
+                if (std::fabs(room - want) < 0.05f) changeAt = 0;
+                else if (!changeAt || (room < want) != nearer) changeAt = t, nearer = room < want;
+                if (!changeAt || t - changeAt > (nearer ? 0.12 : 0.35)) want = room;
             }
         }
         probe = SHAPETEST::START_SHAPE_TEST_LOS_PROBE(look, full, -1, ignored, 4);
@@ -155,6 +172,7 @@ struct Shoulder {
         // En visant, le stick est plus fin, et encore plus sur quelqu'un.
         const float slow = how == kAims ? person ? 0.30f : 0.48f : 1.0f;
         kick -= kick * towards(9, dt);
+        const float yawWas = yaw, pitchWas = pitch;
         yaw = wrap(yaw - curve(pad.rx) * 3.2f * slow * dt);
         pitch = std::clamp(pitch - curve(pad.ry) * 2.0f * slow * dt, how == kRides ? -0.25f : -0.75f, 1.20f);
         idle = std::fabs(pad.rx) + std::fabs(pad.ry) > 0.24f ? 0 : idle + dt;
@@ -162,36 +180,84 @@ struct Shoulder {
             yaw = wrap(yaw + wrap(heading - yaw) * towards(3.0f, dt));
             pitch += (0.16f - pitch) * towards(1.5f, dt);
         }
-        const float away = how == kAims ? kAiming : (how == kRides ? big ? 11.0f : kInCar : kFar) * scale;
+        const float away = how == kAims ? kAiming * scale : kViews[view[how == kRides]] * (how == kRides ? big ? 11.0f : kInCar : kFar);
         if (away != reach) want = std::min(want == reach ? away : want, away), reach = away;
         side += ((how == kRides ? 0.0f : how == kAims ? 0.66f : 0.35f) - side) * towards(8, dt);
         lens += ((how == kAims ? degrees * 0.86f : degrees) - lens) * towards(10, dt);
         high += ((how == kAims ? kHeadAiming : kHead) - high) * towards(10, dt);
         at.z += how == kRides ? big ? 1.8f : 0.9f : high;
-        if (distance(at, look) > 6) look = at;  // déplacé d'un coup : la caméra ne traverse pas la ville
-        const float k = towards(how == kRides ? 40 : 18, dt);
-        look.x += (at.x - look.x) * k;
-        look.y += (at.y - look.y) * k;
-        look.z += (at.z - look.z) * towards(how == kRides ? 20 : 10, dt);
+        const float going = gone[2] > 0.001f ? std::hypot(gone[0], gone[1]) / gone[2] : 0;  // sa vitesse : en avion, il avance de plus de six mètres entre deux passages
+        if (distance(at, before) > 6 + going * dt * 2) look = before = at, gone[0] = gone[1] = ease[0] = ease[1] = 0;  // déplacé d'un coup : la caméra ne traverse pas la ville
+        if (!(ride == rode)) {
+            rode = ride;
+            ease[0] += before.x - at.x, ease[1] += before.y - at.y;
+            before.x = at.x, before.y = at.y;
+        }
+        for (float& e : ease) e *= std::exp(-6 * dt);
+        // Le retard de la caméra suit sa vitesse, lissée : d'un passage à l'autre elle est fausse (les images n'ont pas toutes la même durée), et l'image tremblait.
+        const float rate = how == kRides ? 40.0f : 18.0f, k = towards(7, dt);
+        gone[0] += (at.x - before.x - gone[0]) * k, gone[1] += (at.y - before.y - gone[1]) * k, gone[2] += (dt - gone[2]) * k;
+        const float behindBy = gone[2] > 0.001f ? 1 / (rate * gone[2]) : 0;
+        look.x = at.x - gone[0] * behindBy + ease[0];
+        look.y = at.y - gone[1] * behindBy + ease[1];
+        // En hauteur, le même retard quelle que soit la durée de l'image.
+        const float rateUp = how == kRides ? 20.0f : 10.0f, lag = (at.z - before.z) / dt / rateUp;
+        look.z = at.z - lag + (look.z - before.z + lag) * std::exp(-rateUp * dt);
+        before = at;
         const bool back = (pad.buttons & kR3) && how != kAims;
         const float turned = back ? wrap((how == kRides ? heading : ENTITY::GET_ENTITY_HEADING(ped)) + 3.14159265f) : yaw;
-        const float up_ = std::clamp(pitch - kick, -1.2f, 1.3f), c = std::cos(up_), s = std::sin(up_);
-        const Vector3 forward{-std::sin(turned) * c, std::cos(turned) * c, -s};
-        const Vector3 right{std::cos(turned), std::sin(turned), 0};
-        const Vector3 up{-std::sin(turned) * s, std::cos(turned) * s, c};
-        const auto place = [&](float r) {
-            const float by = side * (how == kAims ? 1.0f : r / reach);
-            return Vector3{look.x - forward.x * r + right.x * by, look.y - forward.y * r + right.y * by, look.z - forward.z * r + 0.10f};
-        };
+        const float up_ = std::clamp(pitch - kick, -1.2f, 1.3f);
+        const auto posed = [&](float r) { return Pose{look, turned, up_, r, side * (how == kAims ? 1.0f : r / reach), lens}; };
+        const auto place = [&](float r) { const Camera at = posed(r).camera(); return Vector3{at.at[0], at.at[1], at.at[2]}; };
         walls(how == kRides ? ride : ped, place(reach + 0.3f), how == kRides ? big ? 6.0f : 3.5f : 0.7f);
-        radius += (want - radius) * towards(want < radius ? 30.0f : 4.0f, dt);
-        const Vector3 p = place(radius);
-        const Camera camera{{right.x, right.y, right.z}, {forward.x, forward.y, forward.z}, {up.x, up.y, up.z}, {p.x, p.y, p.z}, lens};
-        from = p;
-        ahead = forward;
-        looksFrom(&camera);
+        radius += (want - radius) * towards(want < radius ? 14.0f : 4.0f, dt);
+        const Pose pose = posed(radius);
+        const Camera now = pose.camera();
+        from = Vector3{now.at[0], now.at[1], now.at[2]};
+        ahead = Vector3{now.forward[0], now.forward[1], now.forward[2]};
+        images::tells(&pose, ride.valid() ? ride : Entity(ped), wrap(yaw - yawWas) / dt, (pitch - pitchWas) / dt);
     }
 };
+
+// ---- La vue du joueur 1 -------------------------------------------------------------------------------------------------------------------
+// À deux, la plus éloignée des trois du jeu par défaut, une fois à pied et une fois en véhicule ; ensuite il en change comme d'habitude. Le jeu ne
+// dit pas laquelle est mise : on appuie sur sa commande et on mesure où va la caméra.
+struct FirstView {
+    bool done[2]{};
+    int in = -1, taps = 0, ups = 0, left = -1;  // `left` : appuis qui restent, quand on sait où l'on en est
+    double since = 0, at = 0;
+    float was = 0;
+    void steps(Ped me, bool free, double now) {
+        const Vehicle v = Ride::of(me);
+        const int where = v.valid();
+        if (where != in || !free) {
+            if (taps && in >= 0 && where != in) done[in] = true;  // parti au milieu : on ne recommence pas
+            if (where != in) taps = ups = 0, left = -1;
+            in = where, since = now, at = 0;
+            return;
+        }
+        if (done[in] || now - since < 2 || now < at) return;
+        const Vector3 c = CAM::GET_GAMEPLAY_CAM_COORD(), p = v.valid() ? ENTITY::GET_ENTITY_COORDS(v, TRUE) : ENTITY::GET_ENTITY_COORDS(me, TRUE);
+        const float gap = distance(c, p);
+        if (!finite(c) || !finite(p) || gap > 60 || (!taps && gap < 1.2f)) return ends("vue non changée", gap);  // (par ses yeux : c'est son choix)
+        if (taps && left < 0) {
+            const float change = gap / std::max(0.1f, was);
+            if (change > 1.05f) { if (++ups == 2) return ends("la plus éloignée", gap); }
+            else if (change < 0.95f) left = 2;  // revenu à la plus proche
+            else if (taps >= 2 && !ups) return ends("la commande n'a rien changé", gap);
+        }
+        if (!left) return ends("la plus éloignée", gap);
+        if (taps >= 6) return ends("pas trouvée", gap);
+        say("vue du joueur 1 (%s) : caméra à %.1f m, appui %d", in ? "véhicule" : "à pied", gap, taps + 1);
+        for (int i = 0; i < 3; i++) PAD::SET_CONTROL_VALUE_NEXT_FRAME(i, joaat("INPUT_NEXT_CAMERA"), 1.0f);
+        was = gap, taps++, at = now + 0.8;
+        if (left > 0) left--;
+    }
+    void ends(const char* how, float gap) {
+        say("vue du joueur 1 (%s) : %s, %.1f m", in ? "véhicule" : "à pied", how, gap);
+        done[in] = true, taps = ups = 0, left = -1;
+    }
+} g_firstView;
 
 // ---- Le joueur 2 --------------------------------------------------------------------------------------------------------------------------
 
@@ -207,6 +273,7 @@ struct Player2 {
     bool sprint = false;
     Arms arms;
     Stance stance;
+    Toss toss;  // le geste du lancer
     Ride ride;
     Feel feel;
     bool crouched = false, covered = false, climbs = false, pushed = false;
@@ -218,12 +285,15 @@ struct Player2 {
     double fightUntil = 0, mapUntil = 0, hurtAt = 0, healAt = 0, going = 0;
     float health = 1;
     const char* why = nullptr;
+    Ground ground;  // les armes par terre
+    Bombs bombs;    // son C4
 
     bool here() const { return ped.valid() && ENTITY::DOES_ENTITY_EXIST(ped); }
 
     // Tout de suite, à pied. Un mort reste où il est, et le jeu l'enlève lui-même.
     void leaves(const char* reason) {
-        looksFrom(nullptr);
+        bombs.clears();
+        images::tells(nullptr, Entity{}, 0, 0);
         ride.frees();
         g_armoury.to = Ped{}, g_armoury.busy = false;
         if (here()) {
@@ -256,7 +326,7 @@ struct Player2 {
         const bool sits = Ride::of(ped).valid();
         if (now - going > 0.5 && (!sits || now - going > 4)) {
             if (sits) {  // rien à faire : il reste au jeu, comme un passant
-                looksFrom(nullptr);
+                images::tells(nullptr, Entity{}, 0, 0);
                 letsGo(ped);
                 *this = Player2{};
                 say("joueur 2 laissé dans la voiture");
@@ -275,16 +345,108 @@ struct Player2 {
         return Vector3{at.x + ahead.y * side, at.y - ahead.x * side, at.z};
     }
 
-    void joins(Ped first) {
+    // Un mur invisible, pour le joueur 2 seulement : à pied, 25 m autour du joueur 1 ; en véhicule, et cinq secondes après, 90 m. Il peut marcher le long,
+    // ou revenir. Le joueur 1 va où il veut : trop loin, le joueur 2 est téléporté près de lui.
+    float farNow = 0, farShown = 0;  // l'écart entre les deux ; combien on voit du message
+    double farAt = 0;
+    static inline float kFarthest = 90, kOnFoot = 25;
+    float limit = 90;
+    float limitWas = 90;
+    double carAt = -10, broughtAt = -10, nearAt = 0;
+    // `who` s'éloigne dans la direction (x, y) alors qu'il ne lui reste que `room` mètres.
+    static void stops(Ped who, float x, float y, float room, Vector3 went) {  // `went` : son avance depuis l'image d'avant
+        const Vehicle v = Ride::of(who);
+        if (v.valid()) {
+            if (!(VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1) == who)) return;
+            // Freiné sur les derniers mètres, puis arrêté.
+            const float fast = ENTITY::GET_ENTITY_SPEED(v), n = std::sqrt(went.x * went.x + went.y * went.y + went.z * went.z);
+            if (n < 0.005f || n > 8) return;
+            const Vector3 is{went.x / n * fast, went.y / n * fast, went.z / n * fast};
+            const float out = is.x * x + is.y * y, most = std::max(0.0f, room) * 1.6f;
+            if (finite(is) && out > most) ENTITY::SET_ENTITY_VELOCITY(v, Vector3{is.x - x * (out - most), is.y - y * (out - most), is.z});
+            return;
+        }
+        if (room >= 0) return;
+        const Vector3 p = ENTITY::GET_ENTITY_COORDS(who, TRUE);
+        const float back = std::min({-room, went.x * x + went.y * y, 0.35f});  // ce qu'il vient de gagner vers le dehors, pas plus
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(who, Vector3{p.x - x * back, p.y - y * back, p.z}, FALSE, FALSE, FALSE, 0.0f);
+    }
+    Vector3 wasOne{}, wasTwo{};
+    void stays(Ped first, Pad& pad, double now) {
+        if (!ped.valid() || ENTITY::IS_ENTITY_DEAD(ped) || ENTITY::IS_ENTITY_DEAD(first)) return;
+        const Vector3 a = ENTITY::GET_ENTITY_COORDS(first, TRUE), b = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
+        if (!finite(a) || !finite(b)) return;
+        const float apart = std::hypot(a.x - b.x, a.y - b.y);
+#ifdef JOURNAL
+        static double told = 0;
+        if (now - told > 5) told = now, say("écart %.0f m sur %.0f, J1 %s, J2 %s", apart, limit, Ride::of(first).valid() ? "en voiture" : "à pied", Ride::of(ped).valid() ? "en voiture" : "à pied"),
+            say("   caméra : %d images, dont %d sans le mod", images::all.exchange(0), images::missed.exchange(0));
+#endif
+        const Vector3 one = wasOne, two = wasTwo;
+        wasOne = a, wasTwo = b;
+        farNow = apart;
+        const Vehicle his = Ride::of(first), mine = Ride::of(ped);
+        if (his.valid() || mine.valid()) carAt = now;
+        // Descendus loin l'un de l'autre : le mur se resserre à mesure qu'ils se rapprochent.
+        limit = now - carAt < 5 ? kFarthest : std::clamp(apart + 0.5f, kOnFoot, std::max(kOnFoot, limit));
+        // (Juste après un déplacement d'un coup, le jeu rend parfois une place fausse pendant une image ou deux, essai 237.)
+        const float tooFar = limit + (limit > 75 ? 10.0f : 15.0f);
+        if (apart < tooFar) nearAt = now;
+        if (std::hypot(a.x - one.x, a.y - one.y) > 8 || std::hypot(b.x - two.x, b.y - two.y) > 8) return void(limit = limitWas);
+        limitWas = limit;
+        if (now - nearAt > 0.7 && now - broughtAt > 2 && reaches(first, his, apart)) {
+            broughtAt = now, farNow = 0;
+            return;
+        }
+        if (apart < 1 || (his.valid() && his == mine)) return;
+        const float x = (b.x - a.x) / apart, y = (b.y - a.y) / apart, room = limit - apart;  // du joueur 1 vers le joueur 2
+        // À pied, le stick du joueur 2 ne pousse plus vers le dehors : il glisse le long du mur.
+        if (!mine.valid() && !ride.entering() && room < 0.4f) {
+            const float c = std::cos(camera.yaw), s = std::sin(camera.yaw);
+            float wx = pad.lx * c - pad.ly * s, wy = pad.lx * s + pad.ly * c;
+            const float out = wx * x + wy * y;
+            if (out > 0) {
+                wx -= out * x, wy -= out * y;
+                pad.lx = wx * c + wy * s, pad.ly = -wx * s + wy * c;
+                pad.pressed &= ~uint32_t(kX);
+                if (std::hypot(pad.lx, pad.ly) < 0.3f) pad.lx = pad.ly = 0;
+            }
+        }
+        const float twoOut = (b.x - two.x) * x + (b.y - two.y) * y;
+        if (mine.valid() || (twoOut > 0.002f && twoOut < 3)) stops(ped, x, y, room, Vector3{b.x - two.x, b.y - two.y, b.z - two.z});
+    }
+    // Téléporté près du joueur 1 : à une place libre de son véhicule, sinon à côté (derrière s'il roule). Faux : pas maintenant.
+    bool reaches(Ped first, Vehicle his, float apart) {
+        int seat = -1;
+        if (his.valid()) {
+            const int most = std::clamp(VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(his), 0, 16);
+            for (int i = 0; i < most && seat < 0; i++) if (VEHICLE::IS_VEHICLE_SEAT_FREE(his, i)) seat = i;
+        }
+        const float high = ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(first, FALSE);
+        const bool flies = seat < 0 && std::isfinite(high) && high > 4;
+        if (flies && apart < 160) return false;  // un saut, une chute : on attend qu'il se pose
+        say("le joueur 1 est trop loin (%.0f m) : joueur 2 téléporté, place %d", apart, seat);
+        joins(first, false, flies ? high - 1 : 0, his.valid() && ENTITY::GET_ENTITY_SPEED(his) > 3);
+        if (seat >= 0) PED::SET_PED_INTO_VEHICLE(ped, his, seat);
+        return true;
+    }
+
+    // `refill` : les armes du joueur 1 aussi. `down` : combien plus bas que lui. `behind` : derrière son véhicule.
+    void joins(Ped first, bool refill = true, float down = 0, bool behind = false) {
         float heading = 0;
-        const Vector3 spot = beside(first, &heading);
+        Vector3 spot = beside(first, &heading);
+        if (behind) {
+            const Vector3 at = ENTITY::GET_ENTITY_COORDS(first, TRUE), ahead = ENTITY::GET_ENTITY_FORWARD_VECTOR(first);
+            spot = Vector3{at.x - ahead.x * 7, at.y - ahead.y * 7, at.z + 0.3f};
+        }
+        spot.z -= down;
         if (!finite(spot)) return;
         ride.frees();
         ride.target = Vehicle{};
         if (Ride::of(ped).valid()) TASK::CLEAR_PED_TASKS_IMMEDIATELY(ped, FALSE, FALSE);
         else TASK::CLEAR_PED_TASKS(ped, FALSE, FALSE);
-        stance.on = false;
-        g_armoury.asks(ped, first);
+        stance.on = toss.on = false;
+        if (refill) g_armoury.asks(ped, first);
         ENTITY::SET_ENTITY_COORDS_NO_OFFSET(ped, spot, FALSE, FALSE, FALSE, 0.0f);
         ENTITY::SET_ENTITY_HEADING(ped, heading);
         TASK::TASK_STAND_STILL(ped, -1);
@@ -589,9 +751,29 @@ struct Player2 {
         arms.reads(ped, now);
         g_armoury.follows(ped, first, now);
         const bool held = pad.buttons & kLB;
+        if ((pad.buttons & kDown) && !held) {  // changer de vue : le X ne le fait pas sauter
+            if (pad.pressed & kX) {
+                int& view = Shoulder::view[Ride::of(ped).valid()];
+                view = (view + 1) % 3;
+                say("vue du joueur 2 : %d", view + 1);
+            }
+            pad.pressed &= ~uint32_t(kX), pad.buttons &= ~uint32_t(kX);
+        }
         const int chosen = wheel.picks(arms.list, arms.at, held, pad, now);
+        arms.ground = &ground;
         if (chosen >= 0) arms.takes(ped, chosen);
-        if (wheel.open) pad.rx = pad.ry = 0;
+        if (wheel.let >= 0 && !Ride::of(ped).valid() && !ride.entering()) arms.lets(ped, wheel.let, now);
+        if (wheel.open) pad.rx = pad.ry = 0, pad.buttons &= ~uint32_t(kB), pad.pressed &= ~uint32_t(kB);
+        if (const uint32_t fresh = g_armoury.pickedNew) {  // ramassée : dans sa roue tout de suite, et en main
+            g_armoury.pickedNew = 0;
+            arms.readAt = 0, arms.reads(ped, now);
+            for (int i = 0; i < int(arms.list.size()); i++)
+                if (arms.list[size_t(i)].hash == fresh) { arms.takes(ped, i); break; }
+        }
+        arms.swaps(ped, now);
+        ground.looks(ped, at, !Ride::of(ped).valid() && !ride.entering(), now);
+        if ((pad.pressed & kRight) && !wheel.open && !Ride::of(ped).valid()) bombs.presses(now);
+        bombs.looks(ped, now);
 
         const Vehicle in = ride.entering() ? Vehicle{} : Ride::of(ped);
         const bool driver = in.valid() && VEHICLE::GET_PED_IN_VEHICLE_SEAT(in, -1) == ped;
@@ -636,9 +818,16 @@ struct Player2 {
             if (ride.mine.valid()) ride.frees();
             ride.looks(ped, at, first, now);
             const bool free = !inAir() && !jumpAt;
-            if (free && !fightUntil && !ride.entering()) arms.keeps(ped, now);
-            aims = arms.list[size_t(arms.at)].kind >= 2 && free && !wheel.open && (pad.lt > 0.3f || pad.rt > 0.3f);
-            if ((pad.pressed & kY) && free && ride.nearby.valid()) {
+            if (free && !fightUntil && !ride.entering() && !toss.on) arms.keeps(ped, now);
+            if (arms.list[size_t(arms.at)].kind == 4) arms.bombs = &bombs, toss.ready();
+            else if (toss.on) toss.ends(ped);
+            aims = arms.list[size_t(arms.at)].kind >= 2 && free && !wheel.open && !arms.swapping() && (pad.lt > 0.3f || pad.rt > 0.3f);
+            if (toss.on) {  // il finit son geste, même si la gâchette est relâchée
+                aims = true, covered = moving = sprint = false;
+                camera.sees(ped), arms.onto = camera.what;
+                if (toss.leaves(ped, dt, now) && arms.fires(ped, camera.end, now, true)) shot(now);
+                if (!toss.on) stance.on = true, stance.at = 0;  // puis il se remet à viser, ou se repose
+            } else if ((pad.pressed & kY) && free && ride.nearby.valid()) {
                 moving = stance.on = crouched = covered = false;
                 ride.enters(ped, first, now);
             } else if (aims) {
@@ -647,8 +836,13 @@ struct Player2 {
                 camera.sees(ped);
                 moving = sprint = false;
                 stance.holds(ped, at, camera.end, camera.yaw, pad, now);
+                arms.bombs = &bombs, arms.onto = camera.what;
                 tracks(pad, dt);
-                if (pad.rt > 0.5f && now - stance.first > 0.30 && arms.fires(ped, camera.end, now, true)) shot(now);
+                if (pad.rt > 0.5f && now - stance.first > 0.30) {
+                    if (arms.list[size_t(arms.at)].kind == 4 && toss.ready()) {
+                        if (arms.canThrow(now)) toss.begins(ped, at, camera.end, now);
+                    } else if (arms.fires(ped, camera.end, now, true)) shot(now);
+                }
                 if (pad.pressed & kB) arms.reloads(ped, now);
             } else {
                 if (stance.on) {
@@ -685,6 +879,13 @@ struct Player2 {
         h.radar = !h.map && (now < mapUntil || in.valid());
         if (!stopped || !stopped()) {  // rien par-dessus le menu pause
             hud.draws(h, now);
+            // Près de la limite, à la place des sous-titres ; il apparaît et s'efface doucement, sans clignoter.
+            const float step = std::clamp(float(now - farAt), 0.0f, 0.1f) * 2;
+            farAt = now;
+            farShown = std::clamp(farShown + (farNow > limit * (farShown > 0 ? 0.68f : 0.74f) ? step : -step), 0.0f, 1.0f);
+            if (farShown > 0.02f)
+                hud::text(T("Zone limitée : reste près du joueur 1", "Limited area: stay close to player 1"), hud::kW / 2, hud::kH * 0.865f, 30, 0xFFFFFF00u | uint32_t(farShown * 225), 1);
+            ground.draws(now);
             if (wheel.open) wheel.draws(arms.list, now);
         }
 
@@ -848,9 +1049,17 @@ void onKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL, BOOL up) {
     if (!up && g_menu.waiting < 16 && (key == Menu::key() || g_menu.open)) g_menu.keys[g_menu.waiting++] = key;
 }
 
+#ifdef ESSAI
+PadFn realPadOf;
+int WINAPI trialPad(Pad*);
+#endif
 void main2() {
     char path[MAX_PATH]{};
     if (GetEnvironmentVariableA("ECRAN_PARTAGE_LOG", path, sizeof(path))) g_log = std::fopen(path, "w");
+#ifdef JOURNAL  // la version que xolde essaie : un journal à côté du mod (jamais livré)
+    if (!g_log && GetModuleFileNameA(g_module, path, sizeof(path) - 20))
+        if (char* end = std::strrchr(path, '\\')) std::strcpy(end + 1, "EcranPartage-journal.txt"), g_log = std::fopen(path, "w");
+#endif
     while (!padOf) {
         HMODULE tequila = GetModuleHandleW(L"tequila_native.dll");
         if (!tequila) tequila = GetModuleHandleW(L"hustler_game.dll");  // Vodka Continued
@@ -869,6 +1078,9 @@ void main2() {
         }
     }
     say("prêt");
+#ifdef ESSAI
+    realPadOf = padOf, padOf = trialPad;
+#endif
     keyboardHandlerRegister(onKey);
     const int menuKey = int(Menu::key());
     inputClaim(g_module, "Écran partagé", &menuKey, 1, "Menu");
@@ -876,6 +1088,7 @@ void main2() {
         Pad pad{};
         if (padOf(&pad)) g_menu.begins();
     }
+    images::starts();
     Ped first{};
     double last = seconds(), startSince = 0, retryAt = 0;
     bool returns = false;  // `returns` : mort, il a demandé à revenir
@@ -941,7 +1154,9 @@ void main2() {
                     }
                 }
                 if (asked == Menu::kDoBring) g_two.joins(me);
+                else g_two.stays(me, pad, now);
                 g_two.step(pad, me, dt, now);
+                g_firstView.steps(me, !g_menu.open && !fellAt && !CAM::IS_AIM_CAM_ACTIVE(), now);
             }
             continue;
         }
@@ -970,14 +1185,20 @@ void main2() {
     }
 }
 
+#ifdef ESSAI
+#include "../outils/essai-1.1.inc"
+#endif
 void armoury2() {
-    for (;; WAIT(0)) g_armoury.works();
+    for (;; WAIT(0)) g_armoury.works(), g_armoury.gathers(), Bombs::makes();
 }
 
 }  // namespace
 
 extern "C" BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) g_module = module, scriptRegister(module, main2), scriptRegisterAdditionalThread(module, armoury2);
+#ifdef ESSAI
+    if (reason == DLL_PROCESS_ATTACH) scriptRegisterAdditionalThread(module, trial2);
+#endif
     if (reason == DLL_PROCESS_DETACH) keyboardHandlerUnregister(onKey), scriptUnregister(module);
     return TRUE;
 }

@@ -4,9 +4,19 @@ Play GTA VI with two players on one PC, on one screen. Player 1 on top, player 2
 
 ![Split screen](images/cover.jpg)
 
-**[Watch the gameplay video](https://youtu.be/T3DqbhQWXPI)** (6 minutes, two real controllers, one person playing both players)
+**[Watch the gameplay video](https://youtu.be/T3DqbhQWXPI)** (6 minutes, recorded with version 1.0, two real controllers, one person playing both players)
 
-**First version, free roam.** It works on the test PC, and your feedback will help make it better on others. Missions with two players are not supported yet: before starting one, play alone.
+**Free roam.** Made and tried on one PC: your feedback will help make it better on others. Missions with two players are not supported: before starting one, play alone.
+
+## New in 1.1
+
+- Player 2 picks up weapons from the ground: a new weapon goes into their wheel and their hands
+- Player 2 can drop a weapon: open the wheel, then hold B
+- C4 works for player 2: throw it, then D-pad right to set it off
+- The weapon in player 2's hands now follows the one chosen in the wheel
+- Player 1 goes anywhere. Player 2 stays within 25 m of player 1 on foot, 90 m in a vehicle
+- If player 1 gets too far, player 2 is brought next to them, or into a free seat of their vehicle
+- Steadier camera for player 2, mostly on foot. It starts on the farthest of three views, and D-pad down held + X changes it
 
 ## What player 2 can do
 
@@ -37,8 +47,8 @@ The files are not signed, like those of many mods, so Windows or your antivirus 
 
 | Launcher | Works? |
 |---|---|
-| Tequila 1.0.0 | Yes |
-| Tequila 1.0.1 (rc1, rc2) | No, not yet |
+| Tequila 1.0.0 | Yes (1.1 not yet played on it) |
+| Tequila 1.0.1, 1.1.0 | No, not yet |
 | Vodka Continued 1.1.5 | Yes |
 | Vodka Continued 1.1.6 beta | No, not yet |
 
@@ -51,6 +61,8 @@ This mod replaces an internal part of the launcher, made for one exact version. 
 3. Double-click `Installer.bat`, then press Enter.
 4. Start the game as usual. In the city, player 2 presses Start.
 
+If you already have version 1.0, just run the new `Installer.bat`: no need to uninstall first.
+
 With Vodka Continued, the first start prepares the game again: about 12 minutes on the test PC, only once.
 
 **To uninstall**, close the game and double-click `Desinstaller.bat`. Do it before updating Tequila or Vodka Continued, and before asking their authors for help, as this is a modified version.
@@ -59,12 +71,15 @@ With Vodka Continued, the first start prepares the game again: about 12 minutes 
 
 ## With other mods
 
-On Tequila, tried together with ViceTV, Kerosene, Homestead and x3GPS: everything starts. On Vodka Continued, played with ViceTV, Kerosene, Homestead and x3GPS on, without a crash. Kerosene can add small stutters.
+Version 1.0, on Tequila, was tried together with ViceTV, Kerosene, Homestead and x3GPS: everything starts. On Vodka Continued, versions 1.0 and 1.1 were played with ViceTV, Kerosene, Homestead and x3GPS on. Kerosene can add small stutters.
 
 ## Good to know
 
 - Free roam only, no missions with two players
-- Player 2 does not have the phone, shops, big map, pause, horn or character switch
+- Player 2 stays within 25 m of player 1 on foot, 90 m in a vehicle
+- In a vehicle, player 2's camera can still stutter
+- A C4 thrown at a car can land under it instead of sticking to it
+- Player 2 does not have the phone, big map, pause, horn or character switch. Shops were not tried
 - Less smooth than alone, as the game draws one picture for each player in turn: 30 to 45 per second to share on an i5-14400F and RX 9070, without upscaling
 - Frame generation with two players: XeSS only
 - Some grain and trails can show on moving things, and on faces when a head turns
@@ -72,18 +87,16 @@ On Tequila, tried together with ViceTV, Kerosene, Homestead and x3GPS: everythin
 
 ## Tests done
 
-- Played by hand by the author with two real controllers, on Tequila, during development. It helped find and fix several bugs, such as a crash when player 1 died
-- Played by the author on a real Vodka Continued 1.1.5 with the published zip: started with the "Play" button, two controllers, other mods on. About 4 and a half minutes with two players, no crash, about 31 real pictures per second to share
-- Tequila 1.0.0: 164 automatic starts, 153 with the split screen (about 4 h 20 in total). 3 crashes recorded while building the mod, 1 of them on purpose
-- Vodka Continued 1.1.5: 32 automatic starts, 28 with the split screen (about 55 min in total), no crash
-- The final files: one automatic run on each, about one minute with two players, no crash
-- The published zip was downloaded again, then installed and uninstalled on a real Tequila: its files came back identical to the originals
-- Test PC: Windows 11, Intel Core i5-14400F, 32 GB, Radeon RX 9070 (16 GB), 2560x1440, no upscaling, "Native" engine, mostly the Series S setting on Tequila and Series X on Vodka Continued. It is the only PC tried so far
+- Version 1.1 was played by the author on a real Vodka Continued 1.1.5, in short sessions with other mods on, using a test build (the same code, plus a log file). No crash recorded
+- Automatic tests on Vodka Continued 1.1.5 while building it: picking up and firing two weapons, throwing and setting off C4, the distance limit on foot
+- Version 1.0 was played with two real controllers on Tequila and Vodka Continued, and started automatically 164 times on Tequila 1.0.0 and 32 times on Vodka Continued
+- Test PC: Windows 11, Intel Core i5-14400F, 32 GB, Radeon RX 9070 (16 GB), 2560x1440, "Native" engine. It is the only PC tried so far
 
 ## Still to confirm in game
 
-- Starting from Tequila's "Play" button with the final files (the one of Vodka Continued works)
-- For player 2: handbrake, shooting from a vehicle, headlights, siren, look behind, being helped up, and the last fix of the jump
+- Version 1.1 on Tequila 1.0.0: its new functions were only played on Vodka Continued
+- Player 2's two closer camera views and their shortcut
+- For player 2: the throwing gesture, handbrake, shooting from a vehicle, headlights, siren, look behind, being helped up
 - Player 1's weapon wheel without blur and slow motion
 - Sound with two players: fixed from measurements, not yet checked by ear
 - Night, cutscenes and long sessions with two players

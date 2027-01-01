@@ -104,8 +104,226 @@ struct Armoury {
     }
     bool later = false;
     int tries = 0;
+
+    // Une arme ramassée par terre : donnée (ou ses balles, s'il l'a déjà), puis enlevée du sol.
+    Entity lying{};
+    uint32_t picked = 0;      // à donner
+    uint32_t pickedDone = 0;  // donnée : à annoncer
+    int pickedHow = 0;        // 0 : nouvelle ; 1 : seulement ses balles ; 2 : il l'a déjà, balles au maximum (elle reste par terre)
+    uint32_t pickedNew = 0;   // nouvelle : à prendre en main
+    uint32_t again = 0;       // à redonner : le jeu a laissé l'objet d'avant dans sa main
+    bool picks(Entity thing, uint32_t weapon, Ped ped) {
+        if (picked || busy || !(ped == to)) return false;
+        lying = thing, picked = weapon;
+        return true;
+    }
+    void gathers() {
+        if (const uint32_t w = again) {
+            const Ped ped = to;
+            if (alive(ped)) say("arme %08X redonnée : %s", w, giveWeapon(ped, w) ? "oui" : "non");
+            again = 0;
+        }
+        if (!picked) return;
+        const uint32_t w = picked;
+        const Ped ped = to;
+        Entity thing = lying;
+        if (alive(ped) && ENTITY::DOES_ENTITY_EXIST(thing)) {
+            const bool had = WEAPON::IS_PED_CARRYING_WEAPON(ped, w);
+            const uint32_t type = WEAPON::GET_PED_AMMO_TYPE_FROM_WEAPON(ped, w);
+            const int rounds = type ? std::max(0, WEAPON::GET_PED_AMMO_BY_TYPE(ped, type)) : 0;
+            if (had) {  // il l'a déjà : ses balles, s'il y a de la place
+                if (type) WEAPON::SET_PED_AMMO_BY_TYPE(ped, type, std::min(9999, rounds + std::clamp(WEAPON::GET_MAX_AMMO_IN_CLIP(ped, w), 1, 200) * 2), 0);
+                const int now = type ? WEAPON::GET_PED_AMMO_BY_TYPE(ped, type) : 0;
+                pickedHow = now > rounds ? 1 : 2, pickedDone = w;
+                if (now > rounds && !ENTITY::IS_ENTITY_ATTACHED(thing)) ENTITY::SET_ENTITY_AS_MISSION_ENTITY(thing, TRUE, TRUE), ENTITY::DELETE_ENTITY(Any(&thing));
+                say("arme au sol %08X : déjà à lui, balles %d puis %d", w, rounds, now);
+                picked = 0;
+                return;
+            }
+            // (L'objet d'abord : le jeu reprend parfois celui du sol pour la main, l'effacer ensuite lui viderait la main, essai 227.)
+            if (!ENTITY::IS_ENTITY_ATTACHED(thing)) ENTITY::SET_ENTITY_AS_MISSION_ENTITY(thing, TRUE, TRUE), ENTITY::DELETE_ENTITY(Any(&thing));
+            WAIT(150);
+            bool got = had;
+            for (int i = 0; i < 6 && !got && ped == to && alive(ped); i++) if (!(got = giveWeapon(ped, w) || WEAPON::IS_PED_CARRYING_WEAPON(ped, w))) WAIT(300);
+            if (ped == to && alive(ped) && (got || WEAPON::IS_PED_CARRYING_WEAPON(ped, w))) {
+                const uint32_t kind = WEAPON::GET_PED_AMMO_TYPE_FROM_WEAPON(ped, w);
+                const int clip = std::clamp(WEAPON::GET_MAX_AMMO_IN_CLIP(ped, w), 1, 200);
+                if (kind) WEAPON::SET_PED_AMMO_BY_TYPE(ped, kind, std::min(9999, rounds + clip * 2), 0);
+                if (std::find(offered.begin(), offered.end(), w) == offered.end()) offered.push_back(w);
+                pickedHow = 0, pickedDone = pickedNew = w;
+            }
+            say("arme au sol %08X : %s, balles %d", w, pickedDone == w ? "ramassée" : "refusée", rounds);
+        }
+        picked = 0;
+    }
 };
 Armoury g_armoury;
+
+// Le C4 du joueur 2. Le jeu ne lance rien pour un personnage comme lui (essai 236) : le mod crée l'objet, le mène de sa main au viseur, et l'y colle.
+// La flèche de droite les fait tous sauter.
+constexpr uint32_t kSticky = 0x25EAE03Cu;
+struct Bombs {
+    struct One { Entity thing, on; Vector3 from, to, by; double at, time; bool stuck, falls; };
+    std::vector<One> his;
+    double until = 0, nextAt = 0;
+    int count = 0;
+
+    // À créer : sur le fil de l'armurerie, parce que le jeu met quelques images à donner l'objet.
+    static inline uint64_t model = 0;
+    static inline One asked{};
+    static inline std::atomic<int> state{0};  // 1 : demandé ; 2 : créé ; 3 : refusé
+    static void makes() {
+        if (state != 1) return;
+        Object made{};
+        const bool ok = spawnObject(model, asked.from, &made) && made.valid();
+        asked.thing = made;
+        state = ok ? 2 : 3;
+    }
+    bool ready() const { return state == 0 && his.size() < 12; }
+    // `what` : ce que touche le viseur (une voiture, quelqu'un), ou rien.
+    bool throws(Ped ped, Vector3 end, Entity what) {
+        const Entity held = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(ped, 0);
+        if (held.valid() && ENTITY::DOES_ENTITY_EXIST(held)) model = vh::invoke<uint64_t>(0x6DEF2C9A2589560Cull, held);
+        if (!model || !ready()) return false;
+        Vector3 from = PED::GET_PED_BONE_COORDS(ped, 22798, Vector3{});
+        if (!finite(from)) from = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
+        float d = distance(from, end);
+        bool falls = false;
+        if (d > 30) {  // trop loin : il retombe à trente mètres
+            end = Vector3{from.x + (end.x - from.x) / d * 30, from.y + (end.y - from.y) / d * 30, from.z + (end.z - from.z) / d * 30};
+            what = Entity{}, d = 30, falls = true;
+        }
+        // Le rayon ne dit pas toujours quelle voiture il touche (essai 241) : celle dont la carrosserie est sous le viseur.
+        if (!falls && !(what.valid() && ENTITY::DOES_ENTITY_EXIST(what) && (ENTITY::IS_ENTITY_A_VEHICLE(what) || ENTITY::IS_ENTITY_A_PED(what)))) {
+            what = Entity{};
+            for (Entity v : world(VH_WORLD_VEHICLES)) {
+                if (!ENTITY::DOES_ENTITY_EXIST(v) || distance(ENTITY::GET_ENTITY_COORDS(v, TRUE), end) > 8) continue;
+                const Vector3 o = ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(v, end);
+                if (std::fabs(o.x) > 1.25f || std::fabs(o.y) > 2.9f || o.z < -0.45f || o.z > 1.6f) continue;
+                what = v;
+                break;
+            }
+        }
+        const bool sticks = what.valid() && ENTITY::DOES_ENTITY_EXIST(what) && (ENTITY::IS_ENTITY_A_VEHICLE(what) || ENTITY::IS_ENTITY_A_PED(what));
+        asked = {Entity{}, sticks ? what : Entity{}, from, end, sticks ? ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(what, end) : Vector3{}, 0, std::clamp(d / 16.0, 0.15, 1.6), false, falls};
+        state = 1;
+        return true;
+    }
+    void presses(double now) { until = now + 2.5, nextAt = now, count = 0; }
+    void looks(Ped ped, double now) {
+        if (state == 3) say("C4 du joueur 2 : objet refusé"), state = 0;
+        if (state == 2) {
+            One o = asked;
+            state = 0, o.at = now;
+            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(o.thing, TRUE, TRUE), ENTITY::SET_ENTITY_COLLISION(o.thing, FALSE, FALSE, FALSE), ENTITY::FREEZE_ENTITY_POSITION(o.thing, TRUE);
+            his.push_back(o);
+            say("C4 du joueur 2 : %d lancés", int(his.size()));
+        }
+        for (One& o : his) {
+            if (o.stuck || !ENTITY::DOES_ENTITY_EXIST(o.thing)) continue;
+            const bool onIt = o.on.valid() && ENTITY::DOES_ENTITY_EXIST(o.on);
+            if (onIt) o.to = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(o.on, o.by);  // la voiture roule
+            const float k = float(std::clamp((now - o.at) / o.time, 0.0, 1.0)), up = float(o.time) * o.time * 1.2f * 4 * k * (1 - k);
+            ENTITY::SET_ENTITY_COORDS_NO_OFFSET(o.thing, Vector3{o.from.x + (o.to.x - o.from.x) * k, o.from.y + (o.to.y - o.from.y) * k, o.from.z + (o.to.z - o.from.z) * k + up}, FALSE, FALSE, FALSE, 0.0f);
+            if (k < 1) continue;
+            o.stuck = true;
+            const float high = o.falls ? ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(o.thing, FALSE) : 0;
+            if (high > 0.1f && high < 60) ENTITY::SET_ENTITY_COORDS_NO_OFFSET(o.thing, Vector3{o.to.x, o.to.y, o.to.z - high + 0.03f}, FALSE, FALSE, FALSE, 0.0f);
+            if (onIt) ENTITY::ATTACH_ENTITY_TO_ENTITY(o.thing, o.on, 0, o.by, Vector3{}, FALSE, FALSE, FALSE, FALSE, 2);
+        }
+        // Ils sautent l'un après l'autre, très vite.
+        if (now > until || now < nextAt) return;
+        while (!his.empty() && !ENTITY::DOES_ENTITY_EXIST(his.back().thing)) his.pop_back();
+        if (his.empty()) {
+            if (count) say("C4 du joueur 2 : %d sautés", count);
+            until = 0;
+            return;
+        }
+        Entity e = his.back().thing;
+        his.pop_back();
+        const Vector3 p = ENTITY::GET_ENTITY_COORDS(e, TRUE);
+        nextAt = now + 0.06, count++;
+        ENTITY::DELETE_ENTITY(Any(&e));
+        if (finite(p)) FIRE::ADD_OWNED_EXPLOSION(ped, p, 2, 1.0f, TRUE, FALSE, 1.0f);
+    }
+    void clears() {  // il s'en va : ses C4 aussi
+        for (One& o : his) if (ENTITY::DOES_ENTITY_EXIST(o.thing)) ENTITY::DELETE_ENTITY(Any(&o.thing));
+        his.clear();
+    }
+};
+
+// Les armes par terre, reconnues à leur modèle : celui de chaque arme vue dans une main, près des joueurs.
+struct Ground {
+    std::vector<std::pair<uint32_t, uint32_t>> models;  // modèle, arme
+    std::vector<std::pair<Entity, double>> refused;     // demandées il y a peu
+    double learnAt = 0, lookAt = 0, toldAt = -10;
+    uint32_t told = 0;
+    int how = 0;  // voir Armoury::pickedHow ; 3 : lâchée
+    uint32_t leftWeapon = 0;  // celle qu'il vient de lâcher : pas reprise tant qu'il ne s'est pas écarté
+    Vector3 leftAt{};
+
+    // À quelle arme est ce modèle ; 0 : pas encore vue.
+    uint32_t weaponOf(uint32_t model) const {
+        for (const auto& k : models) if (k.first == model) return k.second;
+        return 0;
+    }
+    void leaves(uint32_t weapon, Vector3 at, double now) { leftWeapon = told = weapon, leftAt = at, toldAt = now, how = 3; }
+
+    static const Known* known(uint32_t w) {
+        for (const Known& k : arsenal()) if (k.hash == w) return &k;
+        return nullptr;
+    }
+    void learns(Ped who) {
+        alignas(16) uint64_t is[2]{};
+        const Entity t = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(who, 0);
+        if (!t.valid() || !ENTITY::DOES_ENTITY_EXIST(t)) return;
+        WEAPON::GET_CURRENT_PED_WEAPON(who, Any(is), 0, FALSE);
+        const Known* k0 = known(uint32_t(is[0]));
+        if (!k0 || k0->kind == 4) return;  // (pas les grenades ni le C4 : une fois lancés, ils seraient repris)
+        const uint32_t m = uint32_t(ENTITY::GET_ENTITY_MODEL(t));
+        for (const auto& k : models) if (k.first == m) return;
+        models.push_back({m, uint32_t(is[0])});
+        say("arme %08X : modèle %08X", uint32_t(is[0]), m);
+    }
+    void looks(Ped ped, Vector3 at, bool free, double now) {
+        if (g_armoury.pickedDone) told = g_armoury.pickedDone, how = g_armoury.pickedHow, toldAt = now, g_armoury.pickedDone = 0;
+        if (leftWeapon && distance(at, leftAt) > 3.5f) leftWeapon = 0;
+        if (now > learnAt) {
+            learnAt = now + 0.4;
+            for (Entity e : world(VH_WORLD_PEDS)) {
+                if (!alive(e) || e == ped) continue;  // (pas lui : l'objet d'avant reste parfois dans sa main)
+                const Vector3 p = ENTITY::GET_ENTITY_COORDS(e, TRUE);
+                if (std::fabs(p.x - at.x) < 50 && std::fabs(p.y - at.y) < 50) learns(e);
+            }
+        }
+        if (!free || now < lookAt) return;
+        lookAt = now + 0.2;
+        refused.erase(std::remove_if(refused.begin(), refused.end(), [&](const auto& r) { return now > r.second; }), refused.end());
+        for (Entity e : world(VH_WORLD_OBJECTS)) {
+            if (!ENTITY::DOES_ENTITY_EXIST(e)) continue;
+            const Vector3 p = ENTITY::GET_ENTITY_COORDS(e, TRUE);
+            if (std::hypot(p.x - at.x, p.y - at.y) > 1.2f || std::fabs(p.z - at.z) > 1.6f) continue;
+            const uint32_t m = uint32_t(ENTITY::GET_ENTITY_MODEL(e));
+            const auto k = std::find_if(models.begin(), models.end(), [&](const auto& x) { return x.first == m; });
+            if (k == models.end() || ENTITY::IS_ENTITY_ATTACHED(e)) continue;
+            if (k->second == leftWeapon && distance(p, leftAt) < 5) continue;
+            if (std::any_of(refused.begin(), refused.end(), [&](const auto& r) { return r.first == e; })) continue;
+            if (g_armoury.picks(e, k->second, ped)) refused.push_back({e, now + 20});
+            return;
+        }
+    }
+    void draws(double now) const {
+        const double t = now - toldAt;
+        const Known* k = t < 3 ? known(told) : nullptr;
+        if (!k) return;
+        char line[120];
+        const char* const said[] = {T("Arme ramassée : %s", "Picked up: %s"), T("Munitions prises : %s", "Ammo taken: %s"),
+                                    T("Tu l'as déjà, munitions au maximum : %s", "Already yours, ammo full: %s"), T("Arme lâchée : %s", "Dropped: %s")};
+        std::snprintf(line, sizeof line, said[std::clamp(how, 0, 3)], k->name);
+        const float light = float(std::clamp(std::min(t / 0.25, (3 - t) / 0.6), 0.0, 1.0));
+        hud::text(line, hud::kW / 2, hud::kH * 0.815f, 30, 0xFFFFFF00u | uint32_t(light * 225), 1);
+    }
+};
 
 struct Arms {
     std::vector<HudWeapon> list{{kFists, T("Poings", "Fists"), 0, -1, -1}};
@@ -147,24 +365,111 @@ struct Arms {
         at = i;
         reloadUntil = 0;
         refill = false;
-        WEAPON::SET_CURRENT_PED_WEAPON(ped, list[size_t(i)].hash, TRUE, 0, FALSE, FALSE, 0);
+        tried = 0, gaveUp = 0;
         say("joueur 2 prend : %s", list[size_t(i)].name);
+        const uint32_t w = list[size_t(i)].hash;
+        if (due == w || (!due && inHand(ped) == w && !wrong(ped, w))) return;  // déjà en main
+        if (!due) oldWeapon = inHand(ped), oldModel = modelIn(ped);
+        swap(ped, w, 0.25);
+    }
+
+    // Changer d'arme. D'une arme à l'autre, le jeu laisse parfois l'ancien objet dans sa main (vu par xolde) : les poings d'abord, puis la nouvelle,
+    // et on regarde si l'objet est le bon ; sinon on recommence, puis l'arme lui est redonnée.
+    Ground* ground = nullptr;
+    uint32_t due = 0, oldWeapon = 0, oldModel = 0, gaveUp = 0;
+    double dueAt = 0, checkAt = 0, peekAt = 0;
+    int tried = 0;
+    uint32_t letWeapon = 0;  // à lâcher
+    int letStep = 0;
+    double letAt = 0;
+    bool swapping() const { return due || letWeapon; }
+    static uint32_t inHand(Ped ped) {
+        alignas(16) uint64_t is[2]{};
+        WEAPON::GET_CURRENT_PED_WEAPON(ped, Any(is), 0, FALSE);
+        return uint32_t(is[0]);
+    }
+    static uint32_t modelIn(Ped ped) {
+        const Entity e = WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX(ped, 0);
+        return e.valid() && ENTITY::DOES_ENTITY_EXIST(e) ? uint32_t(ENTITY::GET_ENTITY_MODEL(e)) : 0;
+    }
+    bool wrong(Ped ped, uint32_t w) const {
+        const uint32_t m = modelIn(ped);
+        if (!m || w == kFists) return false;
+        const uint32_t whose = ground ? ground->weaponOf(m) : 0;
+        return whose ? whose != w : m == oldModel && oldWeapon != w;
+    }
+    void swap(Ped ped, uint32_t w, double wait) {
+        const double t = seconds();
+        due = 0;
+        if (w != kFists && modelIn(ped)) {
+            WEAPON::SET_CURRENT_PED_WEAPON(ped, kFists, TRUE, 0, FALSE, FALSE, 0);
+            due = w, dueAt = t + wait;
+        } else WEAPON::SET_CURRENT_PED_WEAPON(ped, w, TRUE, 0, FALSE, FALSE, 0);
+        checkAt = t + wait + 0.9;
+    }
+    void swaps(Ped ped, double t) {
+        if (due && t >= dueAt) {
+            WEAPON::SET_CURRENT_PED_WEAPON(ped, due, TRUE, 0, FALSE, FALSE, 0);
+            due = 0;
+        }
+        const uint32_t w = list[size_t(at)].hash;
+        if (!due && !checkAt && t > peekAt) {  // de temps en temps : toujours le bon objet ?
+            peekAt = t + 2;
+            if (w != gaveUp && wrong(ped, w)) checkAt = t;
+        }
+        if (!due && checkAt && t >= checkAt) {
+            checkAt = 0;
+            const bool bad = wrong(ped, w);
+            say("en main : %s, objet %08X%s", list[size_t(at)].name, modelIn(ped), bad ? " : PAS LE BON" : "");
+            if (!bad) tried = 0;
+            else if (++tried == 1) swap(ped, w, 0.6);
+            else if (tried == 2) g_armoury.again = w, checkAt = t + 2;
+            else gaveUp = w, tried = 0;
+        }
+        if (letWeapon && t >= letAt && !due) letting(ped, t);
+    }
+
+    // Lâcher une arme de la roue : prise en main d'abord, puis posée devant lui. Elle peut être reprise, par lui ou par le joueur 1.
+    void lets(Ped ped, int i, double t) {
+        if (letWeapon || i <= 0 || i >= int(list.size()) || !list[size_t(i)].kind) return;
+        letWeapon = list[size_t(i)].hash, letStep = 0, letAt = t;
+        if (i != at || inHand(ped) != letWeapon) takes(ped, i), letAt = t + 1.2;
+    }
+    void letting(Ped ped, double t) {
+        if (!WEAPON::IS_PED_CARRYING_WEAPON(ped, letWeapon) || letStep == 2) {
+            const bool gone = !WEAPON::IS_PED_CARRYING_WEAPON(ped, letWeapon);
+            say("arme lâchée : %08X, %s", letWeapon, gone ? "par terre" : "le jeu refuse");
+            if (gone) {
+                if (ground) ground->leaves(letWeapon, ENTITY::GET_ENTITY_COORDS(ped, TRUE), t);
+                at = 0, readAt = 0, due = 0, checkAt = 0;
+                reads(ped, t);
+                swap(ped, kFists, 0);
+            } else if (ground) ground->leftWeapon = 0;
+            letWeapon = 0;
+            return;
+        }
+        if (letStep == 0) {
+            if (ground && !wrong(ped, letWeapon) && inHand(ped) == letWeapon) ground->learns(ped);  // pour la reconnaître au sol
+            if (ground) ground->leftWeapon = letWeapon, ground->leftAt = ENTITY::GET_ENTITY_COORDS(ped, TRUE);  // pas reprise aussitôt
+            WEAPON::SET_PED_DROPS_INVENTORY_WEAPON(ped, letWeapon, Vector3{0, 1, 0}, TRUE);
+        } else WEAPON::MAKE_PED_DROP_WEAPON(ped, TRUE, 0, TRUE, FALSE);
+        letStep++, letAt = t + 0.5;
     }
     // Le jeu range parfois l'arme tout seul : remise en main au bout d'une seconde, pour qu'on voie celle qui est choisie.
     double awayAt = 0;
     void keeps(Ped ped, double t) {
         const uint32_t w = list[size_t(at)].hash;
-        alignas(16) uint64_t is[2]{};
-        WEAPON::GET_CURRENT_PED_WEAPON(ped, Any(is), 0, FALSE);
-        if (t < reloadUntil || uint32_t(is[0]) == w) {
+        const uint32_t is = inHand(ped);
+        if (t < reloadUntil || swapping() || checkAt || g_armoury.picked || is == w) {
             awayAt = 0;
             return;
         }
         if (!awayAt) awayAt = t;
         if (t - awayAt < 1) return;
         awayAt = t + 1;
-        say("arme remise en main : %s (le jeu avait %08X)", list[size_t(at)].name, uint32_t(is[0]));
-        WEAPON::SET_CURRENT_PED_WEAPON(ped, w, TRUE, 0, FALSE, FALSE, 0);
+        say("arme remise en main : %s (le jeu avait %08X)", list[size_t(at)].name, is);
+        oldWeapon = is, oldModel = modelIn(ped);
+        swap(ped, w, 0.25);
     }
     void takesKind(Ped ped, std::initializer_list<int> kinds) {
         for (int kind : kinds)
@@ -179,6 +484,8 @@ struct Arms {
         refill = true;
     }
     bool refill = false;
+    Bombs* bombs = nullptr;  // pour le C4 : où les poser, et sur quoi
+    Entity onto{};
 
     // Une balle (ou un jet) vers le point visé, à la cadence de l'arme.
     float recoil = 0.01f, bloom = 0;
@@ -211,11 +518,17 @@ struct Arms {
         }
     }
 
+    // De quoi lancer, et le lancer d'avant est fini.
+    bool canThrow(double t) const {
+        const HudWeapon& w = list[size_t(at)];
+        return w.kind == 4 && t - shotAt > 1.2 && t >= reloadUntil && !(w.rounds == 0 && w.spare <= 0) && (w.hash != kSticky || (bombs && bombs->ready()));
+    }
+
     // Vrai quand une balle part. `stands` : à pied, arme levée, le tir du jeu (geste, flamme, son, douille) peut servir.
     bool fires(Ped ped, Vector3 aim, double t, bool stands) {
         HudWeapon& w = list[size_t(at)];
         const Known* k = now();
-        if (!k || t < reloadUntil || sent.weapon) return false;
+        if (!k || t < reloadUntil || sent.weapon || swapping()) return false;
         double every = 0.25;
         int pellets = 1;
         float spread = 0;
@@ -239,6 +552,7 @@ struct Arms {
             }
             return false;
         }
+        if (w.rounds == 0 && k->kind == 4 && w.spare > 0) w.rounds = 1, w.spare--;  // un lancer à la fois : le suivant est pris dans la réserve
         if (w.rounds == 0) return reloads(ped, t), false;
         shotAt = t;
         const float loose = bloom * 0.022f;  // plus il tire vite ou marche, moins c'est précis
@@ -253,7 +567,7 @@ struct Arms {
                 return true;
             }
         }
-        const bool gone = bullet(ped, aim, w.hash, k->kind == 4 ? 4 : 0, pellets, spread + loose);
+        const bool gone = w.hash == kSticky ? bombs && bombs->throws(ped, aim, onto) : bullet(ped, aim, w.hash, k->kind == 4 ? 4 : 0, pellets, spread + loose);
         if (gone && w.rounds > 0 && pedAmmoSet(ped, w.hash, w.rounds - 1, w.rounds - 1 + w.spare)) w.rounds--;
         return gone;
     }
@@ -282,6 +596,65 @@ struct Arms {
 };
 
 // Les bras levés vers le point visé, en marchant ou sur place. L'ordre n'est redonné que si le but change : chaque ordre relève l'arme.
+// Le geste du lancer. Le jeu n'en a pas pour un personnage comme lui : c'est son lancer de baseball, d'une main. L'objet part quand la main
+// va vite vers l'avant. Si le geste ne vient pas, l'objet part quand même.
+struct Toss {
+    bool on = false, gone = false, seen = false;
+    double since = 0;
+    float was = 0;
+    Vector3 way{};
+
+    static int dict() { return int(joaat("gameplay@sports@baseball@proto@shots@quick_shots@med")); }
+    static int clip() { return int(joaat("shot_fwd_0")); }
+    static bool ready() {  // chargé dès qu'il tient quelque chose à lancer
+        if (STREAMING::HAS_ANIM_DICT_LOADED(dict())) return true;
+        STREAMING::REQUEST_ANIM_DICT(dict());
+        return false;
+    }
+    // Jusqu'où sa main est devant lui.
+    float reach(Ped ped) const {
+        const Vector3 h = PED::GET_PED_BONE_COORDS(ped, 22798, Vector3{}), p = ENTITY::GET_ENTITY_COORDS(ped, TRUE);
+        return finite(h) ? (h.x - p.x) * way.x + (h.y - p.y) * way.y : 0;
+    }
+    void begins(Ped ped, Vector3 at, Vector3 aim, double t) {
+        const float dx = aim.x - at.x, dy = aim.y - at.y, n = std::max(0.1f, std::hypot(dx, dy));
+        way = Vector3{dx / n, dy / n, 0};
+        ENTITY::SET_ENTITY_HEADING(ped, std::atan2(-dx, dy));
+        // Le réglage attendu par le jeu, lu à partir de +8 (ViceMenu, playClip) : geste, vitesse, fondus, durée, une seule fois.
+        alignas(16) uint8_t b[0x100]{};
+        const auto put = [&](int to, const void* v, size_t size) { std::memcpy(b + 8 + to, v, size); };
+        const uint32_t ids[]{uint32_t(dict()), uint32_t(clip())};
+        const float one = 1, blend = 0.125f, none = -1;
+        const int32_t whole = -1;
+        const uint64_t flags[]{0, 1, 0x8000};
+        put(0, ids, 8), put(12, &one, 4), put(16, &one, 4), put(24, &blend, 4), put(28, &blend, 4), put(32, &whole, 4), put(48, flags, 24), put(72, &none, 4);
+        TASK::CLEAR_PED_TASKS(ped, TRUE, FALSE);
+        TASK::PLAY_ENTITY_SCRIPTED_ANIM(ped, Any(b));
+        on = true, gone = seen = false, since = t, was = reach(ped);
+    }
+    // Vrai à l'image où l'objet doit partir.
+    bool leaves(Ped ped, float dt, double t) {
+        const bool plays = ENTITY::IS_ENTITY_PLAYING_ANIM(ped, dict(), clip(), 3) != 0;
+        seen |= plays;
+        const double in = t - since;
+        const float is = reach(ped), fast = (is - was) / std::max(dt, 0.005f);
+        was = is;
+        if (gone) {
+            if ((!plays && in > 0.3) || in > 1.5) ends(ped);
+            return false;
+        }
+        const bool thrown = in > 0.12 && fast > 2.5f && is > 0.2f, none = !seen && in > 0.3, late = in > 0.7 || (seen && !plays);
+        if (!thrown && !none && !late) return false;
+        gone = true;
+        say("lancer : parti après %.2f s (%s), main à %.2f m, %.1f m/s", in, thrown ? "avec la main" : none ? "sans geste" : "sans attendre", is, fast);
+        return true;
+    }
+    void ends(Ped ped) {
+        if (on && seen) TASK::STOP_ANIM_TASK(ped, dict(), clip(), 0.2f);
+        on = false;
+    }
+};
+
 struct Stance {
     bool on = false, walks = false;
     double at = 0, first = 0;  // le dernier ordre ; depuis quand il vise
